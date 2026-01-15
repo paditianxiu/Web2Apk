@@ -51,6 +51,32 @@ class AddAppViewModel(
     }
 
 
+    fun resetToDefault() {
+        _uiState.update {
+            it.copy(appInfo = AppInfo())
+        }
+    }
+
+    fun updateApp() {
+        val appInfo = _uiState.value.appInfo
+        val projectsDir = application.getExternalFilesDir("projects")
+        val projectDir = File(projectsDir, appInfo.name)
+
+        if (!projectDir.exists()) {
+            projectDir.mkdirs()
+        }
+
+        val json = Json { encodeDefaults = true; prettyPrint = true }
+        val jsonString = json.encodeToString(appInfo)
+        val configFile = File(projectDir, "main.json")
+        configFile.writeText(jsonString)
+        val currentIcon = File(appInfo.iconPath)
+        if (currentIcon.exists() && currentIcon.name != "icon.png") {
+            val targetIcon = File(projectDir, "icon.png")
+            currentIcon.copyTo(targetIcon, overwrite = true)
+        }
+    }
+
     fun validateAppInfo(): Boolean {
         val appInfo = _uiState.value.appInfo
 

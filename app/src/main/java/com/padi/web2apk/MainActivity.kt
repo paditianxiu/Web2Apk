@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.InstallMobile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -42,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,9 +60,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import coil.compose.AsyncImage
 import com.padi.web2apk.build.ApkBuilder.bin
 import com.padi.web2apk.ui.screen.AddAppScreen
@@ -76,6 +80,10 @@ import java.io.File
 sealed class Screen(val route: String) {
     object Home : Screen("Home")
     object AddApp : Screen("AddApp")
+    object EditApp : Screen("EditApp/{appName}")
+    companion object {
+        fun getEditAppRoute(appName: String): String = "EditApp/$appName"
+    }
 }
 
 sealed class BuildState {
@@ -100,6 +108,14 @@ class MainActivity : ComponentActivity() {
                     composable(Screen.AddApp.route) {
                         AddAppScreen(navController)
                     }
+
+                    composable(
+                        route = Screen.EditApp.route,
+                        arguments = listOf(navArgument("appName") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val appName = backStackEntry.arguments?.getString("appName") ?: ""
+                        AddAppScreen(navController, appName = appName)
+                    }
                 }
 
             }
@@ -122,66 +138,103 @@ fun MainApp(
 
     var buildState by remember { mutableStateOf<BuildState>(BuildState.Idle) }
 
-    // 构建进度对话框应该独立于应用列表显示
-    val showBuildDialog = when (buildState) {
-        BuildState.InProgress, is BuildState.Finished -> true
-        BuildState.Idle -> false
-    }
+
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var pendingDeleteApp by remember { mutableStateOf<AppInfo?>(null) }
+
 
     Scaffold(topBar = { TopAppBar(title = { Text("我的应用") }) }, floatingActionButton = {
         FloatingActionButton(onClick = { navController.navigate(Screen.AddApp.route) }) {
             Icon(Icons.Default.Add, null)
         }
     }) { padding ->
-        // 构建进度对话框 - 移到最外层
-        if (showBuildDialog) {
-            when (val currentBuildState = buildState) {
-                is BuildState.InProgress -> {
-                    AlertDialog(onDismissRequest = {
+        when (val currentBuildState = buildState) {
+            is BuildState.InProgress -> {
+                AlertDialog(onDismissRequest = {
 
-                    }, title = { Text("构建中") }, text = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(40.dp))
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Text("正在打包 APK...")
+                }, title = { Text("构建中") }, text = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(40.dp))
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text("正在打包 APK...")
+                    }
+                }, confirmButton = {})
+            }
+
+            is BuildState.Finished -> {
+                val isSuccess = !currentBuildState.message.startsWith("error:")
+                AlertDialog(onDismissRequest = { buildState = BuildState.Idle }, title = {
+                    Text(if (isSuccess) "构建成功" else "构建失败")
+                }, text = {
+                    Text(
+                        if (isSuccess) {
+                            "APK 构建完成！\n${currentBuildState.message}"
+                        } else {
+                            currentBuildState.message.replace("error:", "错误：")
                         }
-                    }, confirmButton = {})
-                }
+                    )
+                }, confirmButton = {
+                    Button(onClick = { buildState = BuildState.Idle }) {
+                        Text("确定")
+                    }
+                })
+            }
 
-                is BuildState.Finished -> {
-                    val isSuccess = !currentBuildState.message.startsWith("error:")
-                    AlertDialog(onDismissRequest = { buildState = BuildState.Idle }, title = {
-                        Text(if (isSuccess) "构建成功" else "构建失败")
-                    }, text = {
-                        Text(
-                            if (isSuccess) {
-                                // 如果是成功消息，可以美化显示
-                                if (currentBuildState.message.contains("成功生成")) {
-                                    currentBuildState.message
-                                } else {
-                                    "APK 构建完成！\n${currentBuildState.message}"
-                                }
-                            } else {
-                                // 错误消息去掉前缀
-                                currentBuildState.message.replace("error:", "错误：")
-                            }
-                        )
-                    }, confirmButton = {
-                        Button(onClick = { buildState = BuildState.Idle }) {
-                            Text("确定")
-                        }
-                    })
-                }
+            BuildState.Idle -> {
 
-                BuildState.Idle -> {
-                    // 不显示任何内容
-                }
             }
         }
+
+        if (showDeleteDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showDeleteDialog = false
+                    pendingDeleteApp = null
+                },
+                title = { Text("删除项目") },
+                text = {
+                    Text("确定要删除「${pendingDeleteApp!!.name}」吗？\n此操作不可恢复。")
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val app = pendingDeleteApp!!
+                            val projectDir = File(
+                                context.getExternalFilesDir("projects"),
+                                app.name
+                            )
+                            if (projectDir.exists()) {
+                                projectDir.deleteRecursively()
+                            }
+                            viewModel.loadProjects()
+                            showDeleteDialog = false
+                            pendingDeleteApp = null
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
+                    ) {
+                        Text("删除")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showDeleteDialog = false
+                            pendingDeleteApp = null
+                        }
+                    ) {
+                        Text("取消")
+                    }
+                }
+            )
+        }
+
 
         if (appList.isEmpty()) {
             Box(
@@ -220,15 +273,15 @@ fun MainApp(
             ) {
                 items(appList) { app ->
                     AppItemCard(app = app, onEdit = {
-                        // 编辑逻辑
+                        navController.navigate(Screen.getEditAppRoute(it.name))
                     }, onBuild = {
-                        // 开始构建
                         buildState = BuildState.InProgress
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
                                 val workspacePath = File(
                                     context.getExternalFilesDir("projects"), it.name
                                 )
+
                                 bin(
                                     context,
                                     workspacePath.parent,
@@ -243,15 +296,15 @@ fun MainApp(
                                 )
                             }
 
-                            // 在主线程更新状态
                             withContext(Dispatchers.Main) {
                                 buildState = BuildState.Finished(result)
                             }
                         }
                     }, onDelete = {
-                        // 删除逻辑
+                        pendingDeleteApp = it
+                        showDeleteDialog = true
                     }, onClick = {
-                        // 点击卡片逻辑
+
                     })
                 }
             }
