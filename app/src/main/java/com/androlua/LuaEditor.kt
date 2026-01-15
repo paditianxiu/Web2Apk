@@ -128,7 +128,7 @@ class LuaEditor : FreeScrollingTextField {
         System.arraycopy(old, 0, news, 0, old.size)
         System.arraycopy(names, 0, news, old.size, names.size)
         lang.setNames(news)
-        Lexer.setLanguage(lang)
+        Lexer.setLanguage(instance)
         respan()
         invalidate()
     }

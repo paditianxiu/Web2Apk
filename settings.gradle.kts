@@ -21,4 +21,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Web2Apk"
 include(":app")
+include(":signer")
  

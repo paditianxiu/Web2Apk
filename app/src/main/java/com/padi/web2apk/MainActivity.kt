@@ -1,176 +1,346 @@
 package com.padi.web2apk
 
-import ProjectInfo
-import ProjectsViewModel
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.InstallMobile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavType
+import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
-import coil.compose.rememberAsyncImagePainter
-import com.padi.web2apk.ui.screen.ProjectDetailScreen
-import com.padi.web2apk.ui.theme.Web2ApkTheme
+import coil.compose.AsyncImage
+import com.padi.web2apk.build.ApkBuilder.bin
+import com.padi.web2apk.ui.screen.AddAppScreen
+import com.padi.web2apk.ui.viewModel.AppInfo
+import com.padi.web2apk.ui.viewModel.MainViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.koin.androidx.compose.koinViewModel
+import java.io.File
 
+
+sealed class Screen(val route: String) {
+    object Home : Screen("Home")
+    object AddApp : Screen("AddApp")
+}
+
+sealed class BuildState {
+    object Idle : BuildState() // 空闲状态
+    object InProgress : BuildState() // 构建进行中
+    data class Finished(val message: String) : BuildState() // 构建完成（包含结果信息）
+}
 
 class MainActivity : ComponentActivity() {
-    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val context = LocalContext.current
-            Web2ApkTheme {
+            MaterialTheme {
                 val navController = rememberNavController()
                 NavHost(
-                    navController = navController,
-                    startDestination = "projects",
-                    enterTransition = {
-                        slideInHorizontally(
-                            initialOffsetX = { it }, animationSpec = tween(300)
-                        ) + fadeIn(animationSpec = tween(300))
-                    },
-                    exitTransition = {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 2 }, animationSpec = tween(300)
-                        ) + fadeOut(animationSpec = tween(300))
-                    },
-                    popEnterTransition = {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 2 }, animationSpec = tween(300)
-                        ) + fadeIn(animationSpec = tween(300))
-                    },
-                    popExitTransition = {
-                        slideOutHorizontally(
-                            targetOffsetX = { it }, animationSpec = tween(300)
-                        ) + fadeOut(animationSpec = tween(300))
-                    }
-
+                    navController = navController, startDestination = Screen.Home.route
                 ) {
-                    composable("projects") {
-                        Scaffold(
-                            modifier = Modifier.fillMaxSize(),
-                            topBar = { TopAppBar(title = { Text("Web2Apk") }) },
-                            floatingActionButton = {
-                                ExtendedFloatingActionButton(onClick = {
-                                    println(context.getExternalFilesDir(null))
-                                }, icon = {
-                                    Icon(
-                                        Icons.Filled.Add, contentDescription = "新建项目"
-                                    )
-                                }, text = { Text("新建项目") })
-                            }) { innerPadding ->
+                    composable(Screen.Home.route) {
+                        MainApp(navController)
+                    }
+                    composable(Screen.AddApp.route) {
+                        AddAppScreen(navController)
+                    }
+                }
 
-                            ProjectsScreen(
-                                Modifier.padding(innerPadding), onProjectClick = { name ->
-                                    navController.navigate("detail/$name")
-                                })
+            }
+        }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainApp(
+    navController: NavController, viewModel: MainViewModel = koinViewModel()
+) {
+    val appList by viewModel.appList.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        viewModel.loadProjects()
+    }
+
+    var buildState by remember { mutableStateOf<BuildState>(BuildState.Idle) }
+
+    // 构建进度对话框应该独立于应用列表显示
+    val showBuildDialog = when (buildState) {
+        BuildState.InProgress, is BuildState.Finished -> true
+        BuildState.Idle -> false
+    }
+
+    Scaffold(topBar = { TopAppBar(title = { Text("我的应用") }) }, floatingActionButton = {
+        FloatingActionButton(onClick = { navController.navigate(Screen.AddApp.route) }) {
+            Icon(Icons.Default.Add, null)
+        }
+    }) { padding ->
+        // 构建进度对话框 - 移到最外层
+        if (showBuildDialog) {
+            when (val currentBuildState = buildState) {
+                is BuildState.InProgress -> {
+                    AlertDialog(onDismissRequest = {
+
+                    }, title = { Text("构建中") }, text = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(40.dp))
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text("正在打包 APK...")
                         }
-                    }
-                    composable("detail/{name}", arguments = listOf(navArgument("name") {
-                        type = NavType.StringType
-                    })) {
-                        val name = it.arguments?.getString("name") ?: ""
-                        ProjectDetailScreen(name = name, onBack = { navController.popBackStack() })
-                    }
+                    }, confirmButton = {})
+                }
+
+                is BuildState.Finished -> {
+                    val isSuccess = !currentBuildState.message.startsWith("error:")
+                    AlertDialog(onDismissRequest = { buildState = BuildState.Idle }, title = {
+                        Text(if (isSuccess) "构建成功" else "构建失败")
+                    }, text = {
+                        Text(
+                            if (isSuccess) {
+                                // 如果是成功消息，可以美化显示
+                                if (currentBuildState.message.contains("成功生成")) {
+                                    currentBuildState.message
+                                } else {
+                                    "APK 构建完成！\n${currentBuildState.message}"
+                                }
+                            } else {
+                                // 错误消息去掉前缀
+                                currentBuildState.message.replace("error:", "错误：")
+                            }
+                        )
+                    }, confirmButton = {
+                        Button(onClick = { buildState = BuildState.Idle }) {
+                            Text("确定")
+                        }
+                    })
+                }
+
+                BuildState.Idle -> {
+                    // 不显示任何内容
+                }
+            }
+        }
+
+        if (appList.isEmpty()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding), contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.InstallMobile,
+                        contentDescription = null,
+                        modifier = Modifier.size(64.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        "暂无应用项目", style = MaterialTheme.typography.titleLarge
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "点击右下角按钮创建第一个应用",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(appList) { app ->
+                    AppItemCard(app = app, onEdit = {
+                        // 编辑逻辑
+                    }, onBuild = {
+                        // 开始构建
+                        buildState = BuildState.InProgress
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                val workspacePath = File(
+                                    context.getExternalFilesDir("projects"), it.name
+                                )
+                                bin(
+                                    context,
+                                    workspacePath.parent,
+                                    workspacePath.absolutePath,
+                                    it.name,
+                                    it.packageName,
+                                    it.versionName,
+                                    it.versionCode.toString(),
+                                    it.iconPath,
+                                    arrayOf(),
+                                    false
+                                )
+                            }
+
+                            // 在主线程更新状态
+                            withContext(Dispatchers.Main) {
+                                buildState = BuildState.Finished(result)
+                            }
+                        }
+                    }, onDelete = {
+                        // 删除逻辑
+                    }, onClick = {
+                        // 点击卡片逻辑
+                    })
                 }
             }
         }
     }
 }
 
-
 @Composable
-fun ProjectsScreen(
-    modifier: Modifier = Modifier,
-    viewModel: ProjectsViewModel = viewModel(),
-    onProjectClick: (String) -> Unit
+fun AppItemCard(
+    app: AppInfo,
+    onEdit: (AppInfo) -> Unit,
+    onBuild: (AppInfo) -> Unit,
+    onDelete: (AppInfo) -> Unit,
+    onClick: (AppInfo) -> Unit
 ) {
-    val projects = viewModel.projects.collectAsState()
-    LazyColumn(
-        modifier
-            .fillMaxSize()
-            .padding(8.dp)
-    ) {
-        items(projects.value) { project ->
-            ProjectCard(project) { onProjectClick(project.name) }
-        }
-    }
-}
 
-@Composable
-fun ProjectCard(project: ProjectInfo, onClick: () -> Unit) {
-    Card(
+    var expanded by remember { mutableStateOf(false) }
+
+    ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
             .clickable {
-                onClick()
-            },
+                onClick(app)
+            }, elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(12.dp)
+            modifier = Modifier
+                .padding(16.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val iconPainter = if (project.iconPath != null) {
-                rememberAsyncImagePainter(project.iconPath)
-            } else {
-                painterResource(id = R.drawable.ic_android_black_24dp)
+
+            val iconFile = File(app.iconPath)
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                if (app.iconPath.isNotEmpty() && iconFile.exists()) {
+                    AsyncImage(
+                        model = iconFile,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Text(app.name.take(1), style = MaterialTheme.typography.titleLarge)
+                }
             }
 
-            Image(
-                painter = iconPainter, contentDescription = null, modifier = Modifier.size(40.dp)
-            )
+            Spacer(Modifier.width(16.dp))
 
-            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = app.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = app.packageName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(text = "版本: ${app.versionName}", style = MaterialTheme.typography.labelSmall)
+            }
 
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "${project.name} ${project.version}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = project.packageName, style = MaterialTheme.typography.bodySmall
-                )
+            Box {
+                IconButton(onClick = { expanded = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "更多选项")
+                }
+                DropdownMenu(
+                    expanded = expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenuItem(text = { Text("编辑") }, onClick = {
+                        expanded = false
+                        onEdit(app)
+                    }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
+                    DropdownMenuItem(text = { Text("构建 APK") }, onClick = {
+                        expanded = false
+                        onBuild(app)
+                    }, leadingIcon = { Icon(Icons.Outlined.InstallMobile, null) })
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text("删除") }, onClick = {
+                        expanded = false
+                        onDelete(app)
+                    }, leadingIcon = {
+                        Icon(
+                            Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error
+                        )
+                    })
+                }
             }
         }
     }
